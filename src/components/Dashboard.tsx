@@ -14,7 +14,7 @@ import { MESES } from "@/lib/format";
 import { DECLARACOES } from "@/lib/bases";
 import { BaseAtivaContexto, baseAtivaDe } from "@/lib/baseAtiva";
 import { desenha } from "@/lib/presenca";
-import { ehVisaoConsolidada, totaisDaRede } from "@/lib/consolidado";
+import { ehVisaoConsolidada, totaisDosCards } from "@/lib/consolidado";
 import { LogoCentral } from "./LogoCentral";
 import { MultiSelect } from "./dashboard/MultiSelect";
 import { Section1Total } from "./dashboard/Section1Total";
@@ -317,9 +317,9 @@ export function Dashboard() {
    * Os dois denominadores das colunas de Realizado da Seção 4: a Receita Total
    * no Total Geral, Dízimos e Ofertas em qualquer outra visão. Qual dos dois
    * vale em cada visão é `denominadorDoRealizado`, em src/lib/consolidado.ts —
-   * aqui só se calculam os números. (O de dízimos é também o denominador da aba
-   * "Relação entre Dízimos e Ofertas" no tooltip daquele gráfico, que existia
-   * antes dele virar denominador das colunas.)
+   * aqui só se calculam os números. Os mesmos dois são as duas réguas da aba de
+   * comparativo no tooltip daquele gráfico, e ali os DOIS aparecem sempre, em
+   * qualquer visão: é esse o comparativo.
    *
    * OS DOIS SAEM DE escopoAno, E NÃO DE `dados` — ano, mês e unidade aplicados,
    * sem os três filtros de detalhe. Não é descuido, e mexer nisso quebra o
@@ -335,18 +335,22 @@ export function Dashboard() {
    * o denominador do gráfico não. Sem esses filtros — que é como a rede olha o
    * painel — os dois são o mesmo centavo.
    *
-   * A receita vem de `totaisDaRede`, a mesma função do card, para as duas telas
-   * nunca discordarem sobre a receita da rede. Os dízimos leem "Crédito"
-   * (credito1), a mesma coluna do card de Dízimos e Ofertas, pela mesma razão.
-   */
-  /*
+   * A receita vem de `totaisDosCards`, a mesma função do card da Seção 1 —
+   * inclusive na escolha entre tirar ou não as duas unidades, que depende da
+   * visão. Isso importa desde que a aba do tooltip passou a mostrar a receita
+   * FORA do Total Geral também: filtrando a Central Missionária sozinha, a
+   * regra da rede devolveria R$ 0,00 para uma unidade que arrecadou milhões, e
+   * a aba mostraria 0% ao lado do card mostrando o valor cheio. Os dízimos leem
+   * "Crédito" (credito1), a mesma coluna do card de Dízimos e Ofertas, pela
+   * mesma razão.
+   *
    * O `base ?` é só a ordem dos hooks: sem base não há linha nenhuma, e o
    * dashboard nem chega a desenhar (ver o `if (!base)` mais abaixo) — mas este
    * useMemo roda antes dele, como todo hook.
    */
   const receitaTotal = useMemo(
-    () => (base ? totaisDaRede(escopoAno, base).receita : 0),
-    [escopoAno, base],
+    () => (base ? totaisDosCards(escopoAno, base, visaoConsolidada).receita : 0),
+    [escopoAno, base, visaoConsolidada],
   );
 
   const dizimosOfertas = useMemo(

@@ -133,17 +133,56 @@ export function ficaForaDoConsolidado(unidade: string, base: Base): boolean {
  * o Dashboard passa o recorte de ano, mês e unidade, sem os filtros de detalhe —
  * ver a nota do `receitaTotal` lá.
  *
- * Vale só na visão consolidada. Fora dela os cards voltam à soma simples, com
- * todas as unidades do recorte, e esta função não é chamada.
+ * Vale só na visão consolidada. Fora dela os cards voltam à soma simples — e
+ * quem faz essa escolha é `totaisDosCards`, logo abaixo. Chame aquela, e não
+ * esta, a menos que você precise da regra da rede independentemente da visão.
  */
 export function totaisDaRede(
-  linhas: Iterable<{ unidade: string; credito1: number; debito1: number }>,
+  linhas: Iterable<LinhaDeTotal>,
   base: Base,
 ): { receita: number; despesa: number } {
   let receita = 0;
   let despesa = 0;
   for (const r of linhas) {
     if (ficaForaDoConsolidado(r.unidade, base)) continue;
+    receita += r.credito1;
+    despesa += r.debito1;
+  }
+  return { receita, despesa };
+}
+
+/** O que `totaisDaRede` e `totaisDosCards` leem de cada lançamento, e só isso. */
+interface LinhaDeTotal {
+  unidade: string;
+  credito1: number;
+  debito1: number;
+}
+
+/**
+ * O que os cards de Receita e Despesa Total mostram — EM QUALQUER VISÃO.
+ *
+ * Na consolidada, `totaisDaRede` acima: sem as duas unidades. Fora dela, a soma
+ * simples, com todas as unidades do recorte — inclusive as duas, se forem elas
+ * as marcadas. A exclusão é uma regra da REDE; ela não faz sentido quando
+ * alguém abre a Central Missionária para olhar justamente a Central
+ * Missionária, e aplicá-la ali mostraria R$ 0,00 numa unidade que arrecadou
+ * milhões.
+ *
+ * Nasceu quando a Seção 4 passou a precisar da Receita Total fora do Total
+ * Geral também, para a aba de comparativo do tooltip. Antes a escolha entre as
+ * duas somas morava solta na Seção 1, e quem a copiasse erraria exatamente
+ * nesse caso. Agora é uma pergunta com uma resposta só, no mesmo lugar das
+ * outras regras da visão.
+ */
+export function totaisDosCards(
+  linhas: Iterable<LinhaDeTotal>,
+  base: Base,
+  visaoConsolidada: boolean,
+): { receita: number; despesa: number } {
+  if (visaoConsolidada) return totaisDaRede(linhas, base);
+  let receita = 0;
+  let despesa = 0;
+  for (const r of linhas) {
     receita += r.credito1;
     despesa += r.debito1;
   }
@@ -190,16 +229,35 @@ export function metaUsaDebito2(meta: string, base: Base): boolean {
  * gráfico se chama "Monitoramento de Despesas" e não tem meta nenhuma: só a
  * coluna de Realizado.
  *
- * Fica aqui, junto da regra do "Débito 2", porque as duas respondem à mesma
+ * `tituloDaAba` é o cabeçalho da aba de comparativo do tooltip, a das duas
+ * réguas, que aparece nas colunas de Pastores e Obreiros e de Pessoal. Ela
+ * mostra sempre as mesmas duas leituras — sobre a Receita Total e sobre Dízimos
+ * e Ofertas —, e uma delas é, por construção, o próprio número da barra: a
+ * barra divide por um dos dois (ver denominadorDoRealizado). Então o título
+ * nomeia O OUTRO, que é o que a aba de fato acrescenta à tela. No Total Geral a
+ * barra já é sobre a receita, e a aba traz os dízimos; fora dele é o contrário.
+ * Decisão da Central, 30/12.
+ *
+ * Fica aqui, junto da regra do "Débito 2", porque as três respondem à mesma
  * pergunta — é ou não é o Total Geral? — pelo mesmo `ehVisaoConsolidada`.
  */
 export function graficoDeMetas(visaoConsolidada: boolean): {
   titulo: string;
   comMeta: boolean;
+  tituloDaAba: string;
 } {
+  /*
+   * Derivado de denominadorDoRealizado, e não escrito à mão, para que o título
+   * não possa discordar da conta: se um dia a barra trocar de denominador, a
+   * aba passa a anunciar o outro sozinha. Um rótulo errado aqui não quebra
+   * nada — só faz a tela mentir sobre qual número ela está mostrando.
+   */
+  const outraBase =
+    denominadorDoRealizado(visaoConsolidada) === "receita" ? "Dízimos e Ofertas" : "Receita Total";
+  const tituloDaAba = `Comparativo considerando ${outraBase}`;
   return visaoConsolidada
-    ? { titulo: "Acompanhamento de Metas", comMeta: true }
-    : { titulo: "Monitoramento de Despesas", comMeta: false };
+    ? { titulo: "Acompanhamento de Metas", comMeta: true, tituloDaAba }
+    : { titulo: "Monitoramento de Despesas", comMeta: false, tituloDaAba };
 }
 
 /* ========= 4. o denominador do Realizado do mesmo gráfico ========= */

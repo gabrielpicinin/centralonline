@@ -21,14 +21,16 @@ interface Props {
   /** Base já recortada pelos filtros universais do cabeçalho. */
   financial: FinancialRow[];
   /**
-   * A Receita Total da rede no mesmo período — exatamente o número do card da
-   * Seção 1, da mesma `totaisDaRede`. É o denominador das colunas de Realizado
-   * no Total Geral; nas outras visões não é usado. Ver denominadorDoRealizado.
+   * A Receita Total do mesmo recorte — exatamente o número do card da Seção 1,
+   * da mesma `totaisDosCards`, com ou sem as duas unidades conforme a visão. É
+   * o denominador das colunas de Realizado no Total Geral (ver
+   * denominadorDoRealizado) e de uma das duas réguas da aba de comparativo, em
+   * TODAS as visões.
    */
   receitaTotal: number;
   /**
    * Total de Dízimos e Ofertas do mesmo período e unidade, lido da coluna
-   * "Crédito". Denominador da aba "Relação entre Dízimos e Ofertas" e, fora do
+   * "Crédito". Denominador da outra régua da aba de comparativo e, fora do
    * Total Geral, das próprias colunas de Realizado — ver
    * denominadorDoRealizado.
    *
@@ -60,12 +62,16 @@ interface Props {
  */
 
 /*
- * Colunas que ganham a aba "Relação entre Dízimos e Ofertas" no tooltip.
+ * Colunas que ganham a aba de comparativo no tooltip — a das duas réguas.
  *
  * Só estas duas por escolha do financeiro: são as que ele acompanha contra a
  * arrecadação, e não contra o gasto total. Nenhuma delas é coluna agrupada,
  * então a aba nunca disputa espaço com a de "Composição" — uma coluna mostra
  * uma ou outra, nunca as duas.
+ *
+ * O nome da constante lembra o cabeçalho antigo da aba, "Relação entre Dízimos
+ * e Ofertas". O cabeçalho é outro desde 30/12 e passou a depender da visão (ver
+ * tituloDaAba em graficoDeMetas); a lista de colunas é a mesma de sempre.
  */
 const RELACAO_DIZIMOS = new Set(["Pastores e Obreiros", "Pessoal"].map(norm));
 
@@ -75,17 +81,18 @@ const RELACAO_DIZIMOS = new Set(["Pastores e Obreiros", "Pessoal"].map(norm));
 const AZUL_META = "#2E9BC7";
 
 /* O traço da meta nas réguas do tooltip NÃO usa a cor das colunas, e isso é
-   deliberado: a régua "sobre dízimos" já é #2E9BC7, e um traço do mesmo tom
-   desapareceria dentro dela justamente quando o realizado passa da meta — o
-   caso que mais importa enxergar. Fica no azul claro da paleta, que é a única
-   das duas cores que se lê sobre as duas barras. */
+   deliberado: um traço laranja sobre régua laranja desapareceria justamente
+   quando o realizado passa da meta — o caso que mais importa enxergar. Fica no
+   azul claro da paleta, que contrasta com o laranja das duas réguas sem brigar
+   com o azul da coluna de Meta. */
 const TRACO_META = "#84CDDF";
+/* O laranja do "Realizado". As duas réguas da aba de comparativo usam este
+   mesmo tom, e de propósito: elas são o MESMO realizado, a mesma quantia em
+   reais, medida contra duas bases diferentes. Cores distintas sugeriam duas
+   grandezas, e a leitura que a aba pede é a oposta — o que muda de uma régua
+   para a outra é só o denominador. (A de dízimos já foi azul, o mesmo da Seção
+   1; decisão da Central, 30/12.) */
 const ORANGE = "#e76f51";
-/* Segunda régua da aba: o realizado medido contra a arrecadação. É o mesmo azul
-   que a Seção 1 usa para as entradas de crédito — e não por acaso, já que são
-   exatamente essas entradas que estão no denominador aqui. A cor faz a ponte
-   entre as duas telas. */
-const AZUL_DIZIMOS = "#2E9BC7";
 /* Tons do laranja do "Realizado": a barra de um grupo repartida entre as partes.
    Só um grupo é exibido por vez, então a mesma escala serve para todos. */
 const TONS_GRUPO = ["#e76f51", "#f0a58f", "#f8d3c6"];
@@ -133,10 +140,13 @@ export function Section3Metas({
    * Total Geral; fora dele, "Monitoramento de Despesas", sem meta nenhuma. São
    * três lugares, e os três obedecem a `comMeta`: a coluna azul (a legenda e a
    * linha da Meta no tooltip vêm dela, e somem com ela), o resumo "Meta de
-   * economia" no canto, e o traço da meta nas réguas da aba "Relação entre
-   * Dízimos e Ofertas". Ver graficoDeMetas em src/lib/consolidado.ts.
+   * economia" no canto, e o traço da meta nas réguas da aba de comparativo.
+   *
+   * O `tituloDaAba` é o cabeçalho dessa aba, e também troca com a visão: ele
+   * nomeia a base que a aba ACRESCENTA, que é sempre a que a barra não usa.
+   * Ver graficoDeMetas em src/lib/consolidado.ts.
    */
-  const { titulo, comMeta } = graficoDeMetas(visaoConsolidada);
+  const { titulo, comMeta, tituloDaAba } = graficoDeMetas(visaoConsolidada);
   /** Naturezas absorvidas por algum grupo — saem do eixo como colunas próprias. */
   const partesAgrupadas = useMemo(
     () => new Set(grupos.flatMap((g) => g.partes).map(norm)),
@@ -195,14 +205,23 @@ export function Section3Metas({
    * nomeia.
    *
    * O `totalDebito` acima continua existindo, e continua sendo a soma das
-   * barras: é o numerador, não o denominador. Quem o usa como denominador é só
-   * a régua "sobre despesa" da aba — ver relacaoDizimos.
+   * barras: é o numerador, não o denominador. Depois de 30/12 ele não é
+   * denominador de nada na tela — nem da barra, nem das réguas da aba.
    *
-   * Vale só para as COLUNAS. A aba "Relação entre Dízimos e Ofertas" segue com
-   * as duas leituras próprias, cada uma no seu denominador.
+   * Vale só para as COLUNAS. A aba de comparativo tem as duas leituras
+   * próprias, cada uma no seu denominador — ver relacaoDizimos.
    */
   const baseDoRealizado =
     denominadorDoRealizado(visaoConsolidada) === "receita" ? receitaTotal : dizimosOfertas;
+
+  /*
+   * Como o denominador se chama na tela, para os rótulos que o nomeiam — hoje o
+   * rodapé da aba "Composição". Sai da MESMA chamada que escolhe o número, e não
+   * de um `visaoConsolidada ?` escrito à parte: rótulo e conta têm de virar
+   * juntos, senão a tela passa a dizer uma base e desenhar outra.
+   */
+  const rotuloDaBase =
+    denominadorDoRealizado(visaoConsolidada) === "receita" ? "da receita total" : "dos dízimos";
 
   const data = useMemo(() => {
     // Cópia: as metas fixas entram só nesta conta, sem sujar o Map memoizado.
@@ -274,23 +293,22 @@ export function Section3Metas({
   /*
    * As duas leituras do realizado, para as colunas de RELACAO_DIZIMOS.
    *
-   * "sobre despesa" é a categoria dividida pela despesa total; "sobre dízimos"
-   * troca o denominador pela arrecadação do período — mesma quantia em cima,
-   * base diferente embaixo.
+   * "sobre receita total" é a categoria dividida pela Receita Total do recorte;
+   * "sobre dízimos" troca o denominador pela arrecadação de dízimos e ofertas
+   * do mesmo período — mesma quantia em cima, base diferente embaixo.
    *
-   * As duas são calculadas AQUI, dos valores absolutos, e nenhuma delas lê o
-   * `realizado` da barra. Antes "sobre despesa" era o próprio número da barra, e
-   * passou a não poder ser: a barra não divide mais pela despesa em visão
-   * nenhuma (ver baseDoRealizado). Fora do Total Geral ela é sobre dízimos, e
-   * as duas réguas da aba virariam a mesma régua repetida — justamente na visão
-   * em que comparar as duas bases mais importa.
+   * ERA "sobre despesa", e deixou de ser em 30/12. A despesa saiu da tela: ela
+   * não é mais denominador nem da barra (ver baseDoRealizado) nem daqui. As duas
+   * réguas passaram a ser as duas bases de arrecadação, que é a pergunta do
+   * financeiro para estas duas colunas — quanto delas sai do que entrou.
    *
-   * Consequência disto: no Total Geral, nenhuma das duas réguas é o número da
-   * barra, que ali é sobre a Receita Total. São três leituras da mesma
-   * categoria na mesma tela, e é por isso que cada régua diz contra o que foi
-   * medida. A aba existe para a pergunta do financeiro — quanto destas duas
-   * naturezas sai da arrecadação, e não do gasto —, e essa pergunta tem as suas
-   * duas bases, não a da barra.
+   * Em cada visão, UMA das réguas é o próprio número da barra, e a outra é o
+   * comparativo: no Total Geral a barra é sobre a receita, fora dele é sobre os
+   * dízimos. O cabeçalho da aba nomeia a outra, a que a aba acrescenta — ver
+   * tituloDaAba em graficoDeMetas. Mesmo assim as duas são calculadas AQUI, dos
+   * valores absolutos, e nenhuma lê o `realizado` da barra: a que coincide
+   * coincide por consequência, não por cópia, e no dia em que a barra trocar de
+   * denominador a régua continua dizendo a verdade sobre si mesma.
    *
    * A meta é a mesma nas duas réguas de propósito. Ela é o alvo da categoria; o
    * que muda de uma linha para a outra é contra o que o realizado é medido, e é
@@ -305,18 +323,18 @@ export function Section3Metas({
   const relacaoDizimos = useMemo(() => {
     const m = new Map<
       string,
-      { meta: number; sobreDespesa: number; sobreDizimos: number; escala: number }
+      { meta: number; sobreReceita: number; sobreDizimos: number; escala: number }
     >();
     for (const r of dataRows) {
       if (!RELACAO_DIZIMOS.has(norm(r.name))) continue;
-      const sobreDespesa = totalDebito > 0 ? (r.abs / totalDebito) * 100 : 0;
+      const sobreReceita = receitaTotal > 0 ? (r.abs / receitaTotal) * 100 : 0;
       const sobreDizimos = dizimosOfertas > 0 ? (r.abs / dizimosOfertas) * 100 : 0;
       // O 1,15 deixa folga à direita para a barra mais longa não encostar na borda.
-      const escala = Math.max(sobreDespesa, sobreDizimos, comMeta ? r.meta : 0) * 1.15 || 1;
-      m.set(norm(r.name), { meta: r.meta, sobreDespesa, sobreDizimos, escala });
+      const escala = Math.max(sobreReceita, sobreDizimos, comMeta ? r.meta : 0) * 1.15 || 1;
+      m.set(norm(r.name), { meta: r.meta, sobreReceita, sobreDizimos, escala });
     }
     return m;
-  }, [dataRows, totalDebito, dizimosOfertas, comMeta]);
+  }, [dataRows, receitaTotal, dizimosOfertas, comMeta]);
 
   const metaEconomia = useMemo(() => dataRows.reduce((s, r) => s + r.meta, 0), [dataRows]);
   const realizadoTotal = useMemo(() => dataRows.reduce((s, r) => s + r.realizado, 0), [dataRows]);
@@ -379,20 +397,26 @@ export function Section3Metas({
               ))}
             </div>
 
+            {/*
+             * O rótulo nomeia o denominador de verdade, e não "débito total",
+             * que é o que dizia aqui até 30/12 e deixou de ser verdade quando
+             * as barras trocaram de base. Um rótulo errado neste lugar não
+             * quebra nada: só faz quem lê somar uma coisa achando que é outra.
+             */}
             <p className="mt-2 border-t border-white/[.14] pt-1.5 text-[11px] text-ink-3">
-              % do débito total · % dentro do grupo
+              % {rotuloDaBase} · % dentro do grupo
             </p>
           </div>
         )}
 
         {relacao && (
           <div className="min-w-[268px] border-l border-white/[.16] px-3 py-2">
-            <p className="mb-2.5 font-semibold text-ink">Relação entre Dízimos e Ofertas</p>
+            <p className="mb-2.5 font-semibold text-ink">{tituloDaAba}</p>
 
             <div className="space-y-2.5">
               {[
-                { rotulo: "sobre despesa", valor: relacao.sobreDespesa, cor: ORANGE },
-                { rotulo: "sobre dízimos", valor: relacao.sobreDizimos, cor: AZUL_DIZIMOS },
+                { rotulo: "sobre receita total", valor: relacao.sobreReceita, cor: ORANGE },
+                { rotulo: "sobre dízimos", valor: relacao.sobreDizimos, cor: ORANGE },
               ].map((l) => (
                 <div key={l.rotulo}>
                   <div className="mb-1 flex items-baseline justify-between gap-3">

@@ -20,6 +20,7 @@ import {
   graficoDeMetas,
   metaUsaDebito2,
   totaisDaRede,
+  totaisDosCards,
 } from "../src/lib/consolidado.ts";
 
 /** Uma linha de lançamento com só o que `totaisDaRede` lê. */
@@ -112,6 +113,40 @@ test("em Angola nada sai: a lista de lá está vazia", () => {
 test("sem linha nenhuma, zero — e não NaN", () => {
   // O gráfico divide por este número; um NaN aqui apagaria as barras em silêncio.
   assert.deepEqual(totaisDaRede([], "brasil"), { receita: 0, despesa: 0 });
+});
+
+const RECORTE = [
+  linha("Central Contagem", 5000, 3000),
+  linha("Central Missionária", 2000, 1500),
+  linha("Central Social", 700, 400),
+];
+
+test("os cards na visão consolidada: sem as duas unidades", () => {
+  assert.deepEqual(totaisDosCards(RECORTE, "brasil", true), { receita: 5000, despesa: 3000 });
+});
+
+test("os cards fora dela: soma simples, com as duas unidades dentro", () => {
+  assert.deepEqual(totaisDosCards(RECORTE, "brasil", false), { receita: 7700, despesa: 4900 });
+});
+
+test("filtrando a Central Missionária sozinha, o card mostra o que ela arrecadou", () => {
+  /*
+   * É o caso que fez esta função existir. A exclusão é uma regra da REDE: ela
+   * esconde a Central Missionária do total da Central, não da própria Central
+   * Missionária. Aplicada a um recorte de uma unidade só, devolveria R$ 0,00
+   * para quem arrecadou R$ 2.000 — e a aba de comparativo da Seção 4, que desde
+   * 30/12 mostra a receita FORA do Total Geral também, desenharia 0% ao lado do
+   * card mostrando o valor cheio.
+   */
+  const so = [linha("Central Missionária", 2000, 1500)];
+  assert.deepEqual(totaisDosCards(so, "brasil", false), { receita: 2000, despesa: 1500 });
+  // E a regra da rede, aplicada ao mesmo recorte, é o que NÃO se quer aqui:
+  assert.deepEqual(totaisDaRede(so, "brasil"), { receita: 0, despesa: 0 });
+});
+
+test("na visão consolidada, os cards são exatamente totaisDaRede", () => {
+  // Uma definição só: se as duas divergirem, é porque alguém reescreveu a soma.
+  assert.deepEqual(totaisDosCards(RECORTE, "brasil", true), totaisDaRede(RECORTE, "brasil"));
 });
 
 /* ======================= metas em Débito 2 (Seção 4) ======================= */
@@ -247,7 +282,11 @@ test("sem saber quantas a base tem, marcar unidades nunca é a visão consolidad
 /* --------------- o título e a coluna de Meta do gráfico da Seção 4 */
 
 test("Total Geral: o gráfico é o “Acompanhamento de Metas”, com a coluna de Meta", () => {
-  const comMeta = { titulo: "Acompanhamento de Metas", comMeta: true };
+  const comMeta = {
+    titulo: "Acompanhamento de Metas",
+    comMeta: true,
+    tituloDaAba: "Comparativo considerando Dízimos e Ofertas",
+  };
   // O Financeiro, ou o pastor com todas as unidades — sem filtro de unidade.
   assert.deepEqual(graficoDeMetas(ehVisaoConsolidada(true, [])), comMeta);
   // E pelo outro caminho: as 22 marcadas à mão.
@@ -255,11 +294,51 @@ test("Total Geral: o gráfico é o “Acompanhamento de Metas”, com a coluna d
 });
 
 test("fora do Total Geral: “Monitoramento de Despesas”, só a coluna de Realizado", () => {
-  const soRealizado = { titulo: "Monitoramento de Despesas", comMeta: false };
+  const soRealizado = {
+    titulo: "Monitoramento de Despesas",
+    comMeta: false,
+    tituloDaAba: "Comparativo considerando Receita Total",
+  };
   // Com unidades filtradas — inclusive para o Financeiro.
   assert.deepEqual(graficoDeMetas(ehVisaoConsolidada(true, ["Central Contagem"])), soRealizado);
   // O pastor que vê só parte da base, mesmo sem filtro nenhum.
   assert.deepEqual(graficoDeMetas(ehVisaoConsolidada(false, [])), soRealizado);
+});
+
+/* --------------- o cabeçalho da aba de comparativo do tooltip */
+
+test("a aba nomeia a base que a barra NÃO usa", () => {
+  /*
+   * É a razão de a aba existir: as duas réguas são sempre as mesmas, e uma
+   * delas repete o número da barra. O cabeçalho anuncia a outra — a leitura que
+   * a aba acrescenta. Se um dia ele anunciasse a própria base da barra, a aba
+   * passaria a prometer um comparativo e entregar o mesmo número duas vezes.
+   */
+  for (const [baseInteira, filtro, total] of [
+    [true, [], 22],
+    [true, AS_22, 22],
+    [true, ["Central Contagem"], 22],
+    [false, [], 3],
+    [false, ["Central Alphaville"], 3],
+  ] as const) {
+    const visao = ehVisaoConsolidada(baseInteira, filtro, total);
+    const { tituloDaAba } = graficoDeMetas(visao);
+    const daBarra =
+      denominadorDoRealizado(visao) === "receita" ? "Receita Total" : "Dízimos e Ofertas";
+    const aOutra =
+      denominadorDoRealizado(visao) === "receita" ? "Dízimos e Ofertas" : "Receita Total";
+    assert.equal(tituloDaAba, `Comparativo considerando ${aOutra}`);
+    assert.ok(
+      !tituloDaAba.includes(daBarra),
+      `a aba anunciou a base da própria barra: ${tituloDaAba}`,
+    );
+  }
+});
+
+test("os dois cabeçalhos são exatamente estes", () => {
+  // Texto que vai para a tela: fixado para não mudar sem alguém querer.
+  assert.equal(graficoDeMetas(true).tituloDaAba, "Comparativo considerando Dízimos e Ofertas");
+  assert.equal(graficoDeMetas(false).tituloDaAba, "Comparativo considerando Receita Total");
 });
 
 /* --------------- o denominador do Realizado do mesmo gráfico */
@@ -283,7 +362,10 @@ test("fora do Total Geral: o Realizado é medido sobre Dízimos e Ofertas", () =
   // O pastor que vê só parte da base, mesmo sem filtro nenhum.
   assert.equal(denominadorDoRealizado(ehVisaoConsolidada(false, [])), "dizimos");
   // Uma unidade só, que é o caso que motivou a mudança.
-  assert.equal(denominadorDoRealizado(ehVisaoConsolidada(false, ["Central Alphaville"])), "dizimos");
+  assert.equal(
+    denominadorDoRealizado(ehVisaoConsolidada(false, ["Central Alphaville"])),
+    "dizimos",
+  );
 });
 
 test("a despesa não é denominador de visão nenhuma", () => {

@@ -32,7 +32,7 @@ import {
 import { fmtPct, MESES } from "@/lib/format";
 import { useBaseAtiva } from "@/lib/baseAtiva";
 import { avisoDoCardDeSaldo, cardDeMembresia, desenha, type Presenca } from "@/lib/presenca";
-import { totaisDaRede } from "@/lib/consolidado";
+import { totaisDosCards } from "@/lib/consolidado";
 import {
   classifyNat3,
   isDizimosOfertas,
@@ -402,32 +402,9 @@ export function Section1Total({
       if (c) canais[c] += r.credito1;
     }
 
-    /*
-     * O que os cards de Receita e Despesa Total mostram na visão consolidada:
-     * "Crédito" / "Débito", as mesmas colunas de sempre, mas sem as unidades de
-     * src/lib/consolidado.ts.
-     *
-     * Já foram "Crédito 2" / "Débito 2" nesta visão, e a Central pediu para
-     * voltar às colunas simples: a exclusão das duas unidades é o que ela quer
-     * tirar da conta, não os repasses entre unidades.
-     *
-     * Esta soma era feita aqui dentro, na varredura de cima, e saiu para
-     * `totaisDaRede` — que é agora a única definição dos dois números. O gráfico
-     * da Seção 4 passou a precisar da mesma Receita Total para o denominador do
-     * Realizado, e refazer a conta lá teria criado uma segunda Receita Total.
-     * Custa uma segunda passada sobre `filtered`, e vale: o preço de as duas
-     * telas discordarem sobre a receita da rede não se paga em milissegundos.
-     */
-    const { receita: receitaConsolidada, despesa: despesaConsolidada } = totaisDaRede(
-      filtered,
-      base,
-    );
-
     return {
       credito,
       debito,
-      receitaConsolidada,
-      despesaConsolidada,
       dizimos,
       eventos: eventos.size,
       credPorMes,
@@ -442,12 +419,25 @@ export function Section1Total({
    * do administrador, sem as unidades de src/lib/consolidado.ts; em todo o
    * resto, com todas as unidades do recorte.
    *
+   * Já foram "Crédito 2" / "Débito 2" na visão consolidada, e a Central pediu
+   * para voltar às colunas simples: a exclusão das duas unidades é o que ela
+   * quer tirar da conta, não os repasses entre unidades.
+   *
+   * A regra inteira — inclusive a escolha entre as duas somas — mora em
+   * `totaisDosCards`, e a conta saiu da varredura de cima para lá. A Seção 4
+   * mostra os mesmos dois números na aba de comparativo do tooltip, e refazer a
+   * escolha lá teria criado uma segunda Receita Total: duas telas com o mesmo
+   * nome sobre números diferentes. Custa uma segunda passada sobre `filtered`,
+   * e vale.
+   *
    * Só os dois cards. O gráfico mensal "Entradas x Despesas", o card de
-   * Dízimos e os demais continuam como sempre foram — nas colunas de sempre e
-   * com todas as unidades.
+   * Dízimos, os donuts e os demais continuam como sempre foram — nas colunas de
+   * sempre e com todas as unidades do recorte.
    */
-  const totalCredito = visaoConsolidada ? agregados.receitaConsolidada : agregados.credito;
-  const totalDebito = visaoConsolidada ? agregados.despesaConsolidada : agregados.debito;
+  const { receita: totalCredito, despesa: totalDebito } = useMemo(
+    () => totaisDosCards(filtered, base, visaoConsolidada),
+    [filtered, base, visaoConsolidada],
+  );
   // Card "Dízimos e Ofertas": soma da coluna "Crédito" da base, restrita às
   // linhas de dízimos e ofertas — a mesma coluna que os dois donuts leem.
   const totalDizimos = agregados.dizimos;
