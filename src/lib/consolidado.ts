@@ -1,8 +1,10 @@
 /*
- * As duas regras da visão consolidada — a rede inteira, sem filtro de unidade:
- * o Financeiro, ou o pastor que vê todas as unidades da base.
+ * As regras da visão consolidada — a rede inteira, sem recorte de unidade: o
+ * Financeiro, ou o pastor que vê todas as unidades da base. Nenhuma unidade
+ * marcada no filtro e todas marcadas são o mesmo caso, e se comportam igual em
+ * tudo o que está aqui.
  *
- * Decisões da Central. Valem SÓ nessa visão: com qualquer unidade marcada no
+ * Decisões da Central. Valem SÓ nessa visão: com ALGUMAS unidades marcadas no
  * filtro, ou para o pastor que vê só parte da base, tudo volta a ser a soma
  * simples de "Crédito" e "Débito", com todas as unidades do recorte. Ver
  * `ehVisaoConsolidada`, logo abaixo.
@@ -61,7 +63,7 @@ const porBase = (lista: (b: Base) => readonly string[]) =>
 /* ======================= 0. quando a visão vale ======================= */
 
 /**
- * Se é a visão consolidada: a base INTEIRA, sem filtro de unidade.
+ * Se é a visão consolidada: a base INTEIRA, sem recorte de unidade.
  *
  * "Base inteira" é o servidor quem diz (ver `baseInteira` em lerBase): o
  * administrador, ou o pastor que tem TODAS as unidades da base marcadas.
@@ -70,14 +72,31 @@ const porBase = (lista: (b: Base) => readonly string[]) =>
  * Central Missionária e Central Social, o "Débito 2" das duas metas na Seção 4,
  * e o resto. Só os números: o papel dele continua de pastor.
  *
- * Com qualquer unidade filtrada — "todas marcadas" o Dashboard já reduz a
- * nenhuma —, ou para o pastor que vê parte da base, é a soma simples.
+ * NENHUMA UNIDADE MARCADA E TODAS MARCADAS SÃO O MESMO CASO. Marcar as 22 à
+ * mão é dizer "a rede inteira" com mais cliques, e o filtro já chama isso de
+ * "Todas". Por isso o terceiro parâmetro: quantas unidades a base tem. Sem ele,
+ * marcar tudo cairia na soma simples, e os dois caminhos para a mesma tela
+ * mostrariam números diferentes.
+ *
+ * O Dashboard também reduz "tudo marcado" a lista vazia, no `semTudo`, antes de
+ * chamar aqui — e os dois mecanismos existem de propósito. O `semTudo` precisa
+ * acontecer lá porque é ele que impede o recorte de EXCLUIR as linhas de valor
+ * vazio; a contagem aqui é para que esta função esteja certa sozinha, sem
+ * depender de quem chama ter lembrado de reduzir. É a mesma razão do recorte de
+ * unidades vir da sessão: regra que depende de alguém lembrar é regra que um
+ * dia alguém esquece.
+ *
+ * Com algumas unidades marcadas — sem ser todas —, ou para o pastor que vê
+ * parte da base, é a soma simples.
  */
 export function ehVisaoConsolidada(
   baseInteira: boolean,
   unidadesFiltradas: readonly string[],
+  unidadesDaBase = 0,
 ): boolean {
-  return baseInteira && unidadesFiltradas.length === 0;
+  if (!baseInteira) return false;
+  if (unidadesFiltradas.length === 0) return true;
+  return unidadesDaBase > 0 && unidadesFiltradas.length >= unidadesDaBase;
 }
 
 /* ============================ 1. os cards ============================ */
@@ -95,6 +114,40 @@ const UNIDADES_FORA_DOS_CARDS = porBase((b) => DECLARACOES[b].consolidado.unidad
 /** Se a UNIDADE fica de fora dos cards de Receita e Despesa Total da rede, nesta base. */
 export function ficaForaDoConsolidado(unidade: string, base: Base): boolean {
   return UNIDADES_FORA_DOS_CARDS[base].has(norm(unidade));
+}
+
+/**
+ * A Receita e a Despesa Total da rede, pela regra dos cards: "Crédito" e
+ * "Débito" — as colunas simples — somados sem as unidades de cima.
+ *
+ * É A ÚNICA DEFINIÇÃO DESSES DOIS NÚMEROS. Antes a conta vivia dentro da
+ * varredura da Seção 1, e por isso só a Seção 1 sabia fazê-la. O gráfico da
+ * Seção 4 passou a precisar da Receita Total para o denominador do Realizado
+ * (ver denominadorDoRealizado, no fim deste arquivo), e repetir a soma lá seria
+ * criar uma segunda Receita Total: duas telas exibindo o mesmo nome sobre
+ * números diferentes é o pior defeito possível num painel financeiro, porque
+ * não quebra nada — só faz todo mundo discutir qual das duas está certa.
+ *
+ * Recebe as linhas que o chamador quiser somar, e não a base inteira: o recorte
+ * é de quem chama. A Seção 1 passa o que os seis filtros do cabeçalho deixaram;
+ * o Dashboard passa o recorte de ano, mês e unidade, sem os filtros de detalhe —
+ * ver a nota do `receitaTotal` lá.
+ *
+ * Vale só na visão consolidada. Fora dela os cards voltam à soma simples, com
+ * todas as unidades do recorte, e esta função não é chamada.
+ */
+export function totaisDaRede(
+  linhas: Iterable<{ unidade: string; credito1: number; debito1: number }>,
+  base: Base,
+): { receita: number; despesa: number } {
+  let receita = 0;
+  let despesa = 0;
+  for (const r of linhas) {
+    if (ficaForaDoConsolidado(r.unidade, base)) continue;
+    receita += r.credito1;
+    despesa += r.debito1;
+  }
+  return { receita, despesa };
 }
 
 /* ======================= 2. o gráfico de metas ======================= */
@@ -147,4 +200,49 @@ export function graficoDeMetas(visaoConsolidada: boolean): {
   return visaoConsolidada
     ? { titulo: "Acompanhamento de Metas", comMeta: true }
     : { titulo: "Monitoramento de Despesas", comMeta: false };
+}
+
+/* ========= 4. o denominador do Realizado do mesmo gráfico ========= */
+
+/**
+ * Sobre o que as colunas de Realizado da Seção 4 são calculadas.
+ *
+ * Decisão da Central, 30/12: o Realizado passa a ser medido contra o que
+ * ENTROU, nas duas visões. No Total Geral é a RECEITA TOTAL da rede — o mesmo
+ * número do card da Seção 1, pela mesma `totaisDaRede` acima. Em qualquer outra
+ * visão é a arrecadação de DÍZIMOS E OFERTAS do recorte, que é o que a unidade
+ * tem de seu.
+ *
+ * POR QUE DEIXOU DE SER A DESPESA, que é o que era até aqui. As metas de
+ * aplicação não somam 100%: somam 83% (ver `alvos` e `grupos` em bases.ts), e os
+ * 17% que faltam são a "Meta de economia" que o próprio gráfico exibe no canto.
+ * Uma meta de economia de 17% só existe medida contra o que entra — não se
+ * economiza 17% daquilo que já se gastou. Dividindo pela despesa, a soma das
+ * barras era ~100% por construção, porque o numerador de cada barra é uma parte
+ * do próprio denominador; o "Realizado" do canto, que é `100 - essa soma`, ficava
+ * preso em ~0,0% em qualquer base, em qualquer ano, fizesse a rede o que
+ * fizesse. Era o único número da tela incapaz de dizer alguma coisa. Medido
+ * sobre a Receita Total de 2026 — R$ 47,47 mi de despesa do gráfico sobre
+ * R$ 55.053.598,50 de receita — o canto passa a ler 13,8% de economia
+ * realizada, ao lado dos 17% de meta. Dois números comparáveis.
+ *
+ * Consequências que a tela mostra e não são defeito:
+ *
+ *   Cada barra fica MENOR do que era, na mesma proporção (86,2% do que era, em
+ *   2026), porque o denominador cresceu. Uma meta de 12% atingida à risca não
+ *   desenha mais 12%: desenha a fatia dela na receita. A coluna de Meta, azul,
+ *   continua sendo a meta declarada — e o que a distância entre as duas barras
+ *   passa a mostrar é a economia, que é justamente o que a Central acompanha.
+ *
+ *   Fora do Total Geral, o Realizado pode passar de 100%: é a unidade que
+ *   gastou mais do que arrecadou, e é esse o caso que essa visão existe para
+ *   expor.
+ *
+ * Fica junto das outras duas regras porque responde à mesma pergunta — é ou não
+ * é o Total Geral? — pelo mesmo `ehVisaoConsolidada`. E anda junto do título:
+ * "Acompanhamento de Metas" com a Receita Total, "Monitoramento de Despesas"
+ * com Dízimos e Ofertas. Nunca mais a despesa, em nenhuma das duas.
+ */
+export function denominadorDoRealizado(visaoConsolidada: boolean): "receita" | "dizimos" {
+  return visaoConsolidada ? "receita" : "dizimos";
 }

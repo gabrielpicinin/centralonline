@@ -32,7 +32,7 @@ import {
 import { fmtPct, MESES } from "@/lib/format";
 import { useBaseAtiva } from "@/lib/baseAtiva";
 import { avisoDoCardDeSaldo, cardDeMembresia, desenha, type Presenca } from "@/lib/presenca";
-import { ficaForaDoConsolidado } from "@/lib/consolidado";
+import { totaisDaRede } from "@/lib/consolidado";
 import {
   classifyNat3,
   isDizimosOfertas,
@@ -372,18 +372,6 @@ export function Section1Total({
   const agregados = useMemo(() => {
     let credito = 0;
     let debito = 0;
-    /*
-     * O que os cards de Receita e Despesa Total mostram na visão consolidada:
-     * "Crédito" / "Débito", as mesmas colunas de sempre, mas sem as unidades de
-     * src/lib/consolidado.ts. Somados na mesma varredura, para não percorrer a
-     * base de novo.
-     *
-     * Já foram "Crédito 2" / "Débito 2" nesta visão, e a Central pediu para
-     * voltar às colunas simples: a exclusão das duas unidades é o que ela quer
-     * tirar da conta, não os repasses entre unidades.
-     */
-    let receitaConsolidada = 0;
-    let despesaConsolidada = 0;
     let dizimos = 0;
     const eventos = new Set<string>();
     const credPorMes = Array<number>(12).fill(0);
@@ -402,10 +390,6 @@ export function Section1Total({
       const noAno = m >= 1 && m <= 12;
       credito += r.credito1;
       debito += r.debito1;
-      if (!ficaForaDoConsolidado(r.unidade, base)) {
-        receitaConsolidada += r.credito1;
-        despesaConsolidada += r.debito1;
-      }
       if (noAno) {
         credPorMes[m - 1] += r.credito1;
         debPorMes[m - 1] += r.debito1;
@@ -417,6 +401,27 @@ export function Section1Total({
       const c = classifyNat3(r.nat3);
       if (c) canais[c] += r.credito1;
     }
+
+    /*
+     * O que os cards de Receita e Despesa Total mostram na visão consolidada:
+     * "Crédito" / "Débito", as mesmas colunas de sempre, mas sem as unidades de
+     * src/lib/consolidado.ts.
+     *
+     * Já foram "Crédito 2" / "Débito 2" nesta visão, e a Central pediu para
+     * voltar às colunas simples: a exclusão das duas unidades é o que ela quer
+     * tirar da conta, não os repasses entre unidades.
+     *
+     * Esta soma era feita aqui dentro, na varredura de cima, e saiu para
+     * `totaisDaRede` — que é agora a única definição dos dois números. O gráfico
+     * da Seção 4 passou a precisar da mesma Receita Total para o denominador do
+     * Realizado, e refazer a conta lá teria criado uma segunda Receita Total.
+     * Custa uma segunda passada sobre `filtered`, e vale: o preço de as duas
+     * telas discordarem sobre a receita da rede não se paga em milissegundos.
+     */
+    const { receita: receitaConsolidada, despesa: despesaConsolidada } = totaisDaRede(
+      filtered,
+      base,
+    );
 
     return {
       credito,

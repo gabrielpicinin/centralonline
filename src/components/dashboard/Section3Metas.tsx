@@ -13,7 +13,7 @@ import {
 } from "recharts";
 import { motion } from "framer-motion";
 import { norm, type FinancialRow } from "@/lib/parsers";
-import { graficoDeMetas, metaUsaDebito2 } from "@/lib/consolidado";
+import { denominadorDoRealizado, graficoDeMetas, metaUsaDebito2 } from "@/lib/consolidado";
 import { useBaseAtiva } from "@/lib/baseAtiva";
 import { useAnimarGraficos } from "./secaoAtiva";
 
@@ -21,10 +21,21 @@ interface Props {
   /** Base já recortada pelos filtros universais do cabeçalho. */
   financial: FinancialRow[];
   /**
+   * A Receita Total da rede no mesmo período — exatamente o número do card da
+   * Seção 1, da mesma `totaisDaRede`. É o denominador das colunas de Realizado
+   * no Total Geral; nas outras visões não é usado. Ver denominadorDoRealizado.
+   */
+  receitaTotal: number;
+  /**
    * Total de Dízimos e Ofertas do mesmo período e unidade, lido da coluna
-   * "Crédito". Denominador da aba "Relação entre Dízimos e Ofertas". Vem pronto
-   * do Dashboard porque precisa escapar dos filtros de Meta e Projeto — ver a
-   * nota lá.
+   * "Crédito". Denominador da aba "Relação entre Dízimos e Ofertas" e, fora do
+   * Total Geral, das próprias colunas de Realizado — ver
+   * denominadorDoRealizado.
+   *
+   * Os dois vêm prontos do Dashboard, e não são calculados aqui, porque
+   * precisam escapar dos filtros de Meta, Projeto e Natureza do cabeçalho —
+   * `financial` já veio com eles aplicados. A razão está na nota lá, e é a que
+   * mantém o gráfico de pé quando alguém filtra uma meta.
    */
   dizimosOfertas: number;
   /**
@@ -109,7 +120,12 @@ const MultiLineTick = (props: any) => {
   );
 };
 
-export function Section3Metas({ financial, dizimosOfertas, visaoConsolidada }: Props) {
+export function Section3Metas({
+  financial,
+  receitaTotal,
+  dizimosOfertas,
+  visaoConsolidada,
+}: Props) {
   const { base, declaracao, moeda } = useBaseAtiva();
   const { alvos, grupos } = declaracao.metasDeAplicacao;
   /*
@@ -170,6 +186,24 @@ export function Section3Metas({ financial, dizimosOfertas, visaoConsolidada }: P
     return { totalDebito: total, sumByMeta: somas, displayName: nomes };
   }, [filtered, valorDe]);
 
+  /*
+   * O denominador das colunas de Realizado: o que ENTROU no período. A Receita
+   * Total da rede no Total Geral, a arrecadação de dízimos e ofertas em
+   * qualquer outra visão. Nunca a despesa, em nenhuma das duas — por quê está
+   * em denominadorDoRealizado, em src/lib/consolidado.ts, onde a regra mora
+   * junto das outras da seção e é testada. Aqui só se escolhe o número que ela
+   * nomeia.
+   *
+   * O `totalDebito` acima continua existindo, e continua sendo a soma das
+   * barras: é o numerador, não o denominador. Quem o usa como denominador é só
+   * a régua "sobre despesa" da aba — ver relacaoDizimos.
+   *
+   * Vale só para as COLUNAS. A aba "Relação entre Dízimos e Ofertas" segue com
+   * as duas leituras próprias, cada uma no seu denominador.
+   */
+  const baseDoRealizado =
+    denominadorDoRealizado(visaoConsolidada) === "receita" ? receitaTotal : dizimosOfertas;
+
   const data = useMemo(() => {
     // Cópia: as metas fixas entram só nesta conta, sem sujar o Map memoizado.
     const nomes = new Map(displayName);
@@ -182,7 +216,7 @@ export function Section3Metas({ financial, dizimosOfertas, visaoConsolidada }: P
 
     const todas = Array.from(nomes.entries()).map(([k, name]) => {
       const realizadoAbs = sumByMeta.get(k) ?? 0;
-      const realizadoPct = totalDebito > 0 ? (realizadoAbs / totalDebito) * 100 : 0;
+      const realizadoPct = baseDoRealizado > 0 ? (realizadoAbs / baseDoRealizado) * 100 : 0;
       const target = targetMap.get(k) ?? 0;
       return { name, meta: target, realizado: realizadoPct, abs: realizadoAbs };
     });
@@ -228,7 +262,7 @@ export function Section3Metas({ financial, dizimosOfertas, visaoConsolidada }: P
     });
 
     return { rows, composicaoPorGrupo };
-  }, [displayName, sumByMeta, totalDebito, alvos, grupos, partesAgrupadas]);
+  }, [displayName, sumByMeta, baseDoRealizado, alvos, grupos, partesAgrupadas]);
 
   const { rows: dataRows, composicaoPorGrupo } = data;
 
@@ -240,9 +274,23 @@ export function Section3Metas({ financial, dizimosOfertas, visaoConsolidada }: P
   /*
    * As duas leituras do realizado, para as colunas de RELACAO_DIZIMOS.
    *
-   * "sobre despesa" é o próprio número que a barra desenha: a categoria dividida
-   * pela despesa total. "sobre dízimos" troca o denominador pela arrecadação do
-   * período — mesma quantia em cima, base diferente embaixo.
+   * "sobre despesa" é a categoria dividida pela despesa total; "sobre dízimos"
+   * troca o denominador pela arrecadação do período — mesma quantia em cima,
+   * base diferente embaixo.
+   *
+   * As duas são calculadas AQUI, dos valores absolutos, e nenhuma delas lê o
+   * `realizado` da barra. Antes "sobre despesa" era o próprio número da barra, e
+   * passou a não poder ser: a barra não divide mais pela despesa em visão
+   * nenhuma (ver baseDoRealizado). Fora do Total Geral ela é sobre dízimos, e
+   * as duas réguas da aba virariam a mesma régua repetida — justamente na visão
+   * em que comparar as duas bases mais importa.
+   *
+   * Consequência disto: no Total Geral, nenhuma das duas réguas é o número da
+   * barra, que ali é sobre a Receita Total. São três leituras da mesma
+   * categoria na mesma tela, e é por isso que cada régua diz contra o que foi
+   * medida. A aba existe para a pergunta do financeiro — quanto destas duas
+   * naturezas sai da arrecadação, e não do gasto —, e essa pergunta tem as suas
+   * duas bases, não a da barra.
    *
    * A meta é a mesma nas duas réguas de propósito. Ela é o alvo da categoria; o
    * que muda de uma linha para a outra é contra o que o realizado é medido, e é
@@ -261,13 +309,14 @@ export function Section3Metas({ financial, dizimosOfertas, visaoConsolidada }: P
     >();
     for (const r of dataRows) {
       if (!RELACAO_DIZIMOS.has(norm(r.name))) continue;
+      const sobreDespesa = totalDebito > 0 ? (r.abs / totalDebito) * 100 : 0;
       const sobreDizimos = dizimosOfertas > 0 ? (r.abs / dizimosOfertas) * 100 : 0;
       // O 1,15 deixa folga à direita para a barra mais longa não encostar na borda.
-      const escala = Math.max(r.realizado, sobreDizimos, comMeta ? r.meta : 0) * 1.15 || 1;
-      m.set(norm(r.name), { meta: r.meta, sobreDespesa: r.realizado, sobreDizimos, escala });
+      const escala = Math.max(sobreDespesa, sobreDizimos, comMeta ? r.meta : 0) * 1.15 || 1;
+      m.set(norm(r.name), { meta: r.meta, sobreDespesa, sobreDizimos, escala });
     }
     return m;
-  }, [dataRows, dizimosOfertas, comMeta]);
+  }, [dataRows, totalDebito, dizimosOfertas, comMeta]);
 
   const metaEconomia = useMemo(() => dataRows.reduce((s, r) => s + r.meta, 0), [dataRows]);
   const realizadoTotal = useMemo(() => dataRows.reduce((s, r) => s + r.realizado, 0), [dataRows]);
@@ -544,6 +593,14 @@ export function Section3Metas({ financial, dizimosOfertas, visaoConsolidada }: P
            * Total Geral, como a coluna de Meta. As duas linhas saem juntas — o
            * "Realizado" daqui é a economia realizada, par da meta de economia, e
            * sozinho se confundiria com o Realizado das colunas.
+           *
+           * É ESTE o número que a mudança do denominador conserta. As metas
+           * somam 83%, então a "Meta de economia" é 17%. Enquanto o Realizado
+           * das barras dividia pela despesa, `realizadoTotal` era ~100% por
+           * construção — cada barra é uma fatia do próprio denominador — e esta
+           * segunda linha ficava presa em ~0,0% para sempre, dizendo que a rede
+           * nunca economiza nada. Sobre a Receita Total ela passa a medir o que
+           * se propõe a medir: 13,8% em 2026, ao lado dos 17% de meta.
            */}
           {comMeta && (
             <div className="absolute right-0 top-0 text-xs text-ink-2 text-right space-y-0.5">

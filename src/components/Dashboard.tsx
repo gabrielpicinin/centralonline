@@ -14,7 +14,7 @@ import { MESES } from "@/lib/format";
 import { DECLARACOES } from "@/lib/bases";
 import { BaseAtivaContexto, baseAtivaDe } from "@/lib/baseAtiva";
 import { desenha } from "@/lib/presenca";
-import { ehVisaoConsolidada } from "@/lib/consolidado";
+import { ehVisaoConsolidada, totaisDaRede } from "@/lib/consolidado";
 import { LogoCentral } from "./LogoCentral";
 import { MultiSelect } from "./dashboard/MultiSelect";
 import { Section1Total } from "./dashboard/Section1Total";
@@ -171,10 +171,12 @@ export function Dashboard() {
    *   Social leem "Débito 2"; todas as outras, "Débito". Todas as unidades
    *   entram.
    *
-   * "Rede inteira" é "Total Geral", ou todas as unidades marcadas, que o
-   * semTudo acima já reduz ao mesmo estado. Recortou algumas unidades, tudo
-   * volta à soma simples: "Crédito" e "Débito", com todas as unidades do
-   * recorte — inclusive as de consolidado.ts, se forem elas as marcadas.
+   * "Rede inteira" é "Total Geral", ou todas as unidades marcadas: o mesmo
+   * caso, em tudo. O semTudo acima já reduz um ao outro, e a própria
+   * ehVisaoConsolidada recebe quantas unidades a base tem para não depender
+   * disso — ver a nota lá. Recortou ALGUMAS unidades, tudo volta à soma simples:
+   * "Crédito" e "Débito", com todas as unidades do recorte — inclusive as de
+   * consolidado.ts, se forem elas as marcadas.
    *
    * Quem decide se é a rede inteira é o servidor (`baseInteira`, ver lerBase):
    * o administrador, ou o pastor com todas as unidades marcadas. Decisão da
@@ -192,14 +194,26 @@ export function Dashboard() {
    * 13,3% e 8,3% das despesas para esses fundos. A unidade pareceria não ter
    * contribuído com nada.
    *
-   * ATENÇÃO — os cards e o gráfico NÃO se correspondem nesta visão, de
-   * propósito: cada um tem a regra que a Central pediu para ele. Medido em
-   * 2026, o card de Despesa Total mostra R$ 48,83 mi (Débito, sem as duas
-   * unidades), e as barras do gráfico são porcentagens de R$ 47,47 mi (todas as
-   * unidades, com as duas metas em Débito 2). São perguntas diferentes, e os
-   * números não devem ser comparados entre si.
+   * O QUE OS CARDS E O GRÁFICO TÊM EM COMUM, E O QUE NÃO TÊM. Isto aqui já
+   * disse que os dois não se correspondiam e não deviam ser comparados. Metade
+   * disso deixou de valer em 30/12, e a outra metade ficou:
+   *
+   *   O DENOMINADOR é o mesmo número, agora. As barras do gráfico são
+   *   porcentagens da Receita Total — a mesma do card, pela mesma `totaisDaRede`
+   *   (R$ 55.053.598,50 em 2026). Era a despesa do próprio gráfico, R$ 47,47 mi,
+   *   e mudou porque as metas de aplicação somam 83%: os 17% que faltam são a
+   *   "Meta de economia" do canto do gráfico, e economia só se mede contra o que
+   *   entra. Ver denominadorDoRealizado em src/lib/consolidado.ts.
+   *
+   *   OS NUMERADORES continuam sem se corresponder, e isso é de propósito: as
+   *   barras somam R$ 47,47 mi de despesa (TODAS as unidades, com as duas metas
+   *   em Débito 2), e o card de Despesa Total mostra R$ 48,83 mi (Débito, SEM as
+   *   duas unidades). Então a soma das barras não é o card de despesa dividido
+   *   pelo card de receita: é 86,2% em 2026, e não os 88,7% que os dois cards
+   *   dariam. Cada regra foi pedida para o seu lugar — a do card exclui unidades,
+   *   a do gráfico é por meta — e continuam valendo.
    */
-  const visaoConsolidada = ehVisaoConsolidada(baseInteira, uniSel);
+  const visaoConsolidada = ehVisaoConsolidada(baseInteira, uniSel, unidades.length);
   const mesSel = useMemo(() => semTudo(mesesSel.map(String), 12).map(Number), [mesesSel]);
 
   /*
@@ -300,17 +314,41 @@ export function Dashboard() {
   const dados = useMemo(() => aplicaDetalhe(escopoAno), [aplicaDetalhe, escopoAno]);
 
   /*
-   * Total de Dízimos e Ofertas do recorte — denominador da aba "Relação entre
-   * Dízimos e Ofertas" no tooltip da Seção 4.
+   * Os dois denominadores das colunas de Realizado da Seção 4: a Receita Total
+   * no Total Geral, Dízimos e Ofertas em qualquer outra visão. Qual dos dois
+   * vale em cada visão é `denominadorDoRealizado`, em src/lib/consolidado.ts —
+   * aqui só se calculam os números. (O de dízimos é também o denominador da aba
+   * "Relação entre Dízimos e Ofertas" no tooltip daquele gráfico, que existia
+   * antes dele virar denominador das colunas.)
    *
-   * Lê a coluna "Crédito" (credito1), a mesma do card da Seção 1, para as duas
-   * telas nunca discordarem sobre quanto a igreja arrecadou.
+   * OS DOIS SAEM DE escopoAno, E NÃO DE `dados` — ano, mês e unidade aplicados,
+   * sem os três filtros de detalhe. Não é descuido, e mexer nisso quebra o
+   * gráfico: as linhas de dízimo têm Meta e Projeto vazios, então filtrar por
+   * uma meta no cabeçalho varreria o denominador inteiro e as barras iriam a
+   * zero ou ao infinito — justamente quando alguém foi investigar uma meta
+   * específica, que é para o que esse filtro existe. A pergunta do gráfico é
+   * "quanto do que entrou no período foi para cada natureza", e o que entrou no
+   * período não muda porque alguém olhou uma natureza de cada vez.
    *
-   * Sai de escopoAno, e não de `dados`: as linhas de dízimo têm Meta e Projeto
-   * vazios, então filtrar por qualquer meta ou projeto no cabeçalho as varreria
-   * e o denominador iria a zero — a aba mostraria porcentagens infinitas
-   * justamente quando alguém fosse investigar uma meta específica.
+   * A consequência a conhecer: com um filtro de Meta, Projeto ou Natureza
+   * ligado, o card de Receita Total da Seção 1 encolhe (ele é sobre `dados`) e
+   * o denominador do gráfico não. Sem esses filtros — que é como a rede olha o
+   * painel — os dois são o mesmo centavo.
+   *
+   * A receita vem de `totaisDaRede`, a mesma função do card, para as duas telas
+   * nunca discordarem sobre a receita da rede. Os dízimos leem "Crédito"
+   * (credito1), a mesma coluna do card de Dízimos e Ofertas, pela mesma razão.
    */
+  /*
+   * O `base ?` é só a ordem dos hooks: sem base não há linha nenhuma, e o
+   * dashboard nem chega a desenhar (ver o `if (!base)` mais abaixo) — mas este
+   * useMemo roda antes dele, como todo hook.
+   */
+  const receitaTotal = useMemo(
+    () => (base ? totaisDaRede(escopoAno, base).receita : 0),
+    [escopoAno, base],
+  );
+
   const dizimosOfertas = useMemo(
     () => escopoAno.reduce((s, r) => (isDizimosOfertas(r.nat2) ? s + r.credito1 : s), 0),
     [escopoAno],
@@ -428,6 +466,7 @@ export function Dashboard() {
                 <div className="flex h-full w-full min-h-0 flex-col p-6">
                   <Section3Metas
                     financial={dados}
+                    receitaTotal={receitaTotal}
                     dizimosOfertas={dizimosOfertas}
                     visaoConsolidada={visaoConsolidada}
                   />
